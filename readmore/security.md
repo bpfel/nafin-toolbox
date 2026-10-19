@@ -28,6 +28,12 @@ itself; it opens no vault (the vault is reached with the recovery key after a
 reset), and it must be changed at the next sign-in. Because the server cannot see
 the password, the rule that it has at least 8 characters is checked by the app.
 
+**Passkey.** Optional, once an administrator allows passkeys. A passkey that
+supports the WebAuthn PRF extension yields a secret only the authenticator can
+produce; the browser derives a key from it with HKDF and wraps the MEK a third
+time. The server stores that wrap and never sees the secret. A passkey without
+PRF signs in but cannot open the vault.
+
 **Recovery key.** Shown once when the vault is created. It wraps the MEK
 independently of your password, and is the only way back in after a forgotten
 password or an admin reset. It is split like the password: the server gets a
@@ -44,7 +50,10 @@ once it has been typed back.
 MEK and a new recovery key, and re-encrypts everything under the new MEK: the
 vault, the keypair's private halves and your own copy of each household key. It
 is for anyone who does not trust what a server might have recorded before the
-move. Other devices are signed out, since they hold the old MEK.
+move. Other devices are signed out, since they hold the old MEK. Each passkey's
+copy of the MEK is dropped too, so no passkey opens the old one. A passkey still
+signs in afterwards; to open the vault with it again, remove it in Profile and
+add it again.
 
 **Changing the password** re-wraps the MEK under the new password's KEK. The
 server stores the re-wrapped MEK together with the new auth key, and only once
@@ -65,7 +74,7 @@ replace a vault that exists.
 - The server that delivers the app could deliver different code; see
   [Known limitations](../SECURITY.md#known-limitations).
 - An admin password reset leaves the vault locked until the user enters their
-  recovery key.
+  recovery key, or uses a passkey that opens it.
 
 ## Shared households
 
@@ -90,6 +99,23 @@ member holds the same key. The design is in `plans/shared-vault-plan.md`.
 - Expired sessions, verification tokens, two-factor challenges and household
   invitations are purged hourly.
 - An email address is one account however it is capitalised.
+
+## Passkeys
+
+- Off until an administrator allows them; then optional per user, from Profile.
+  Always in addition to the password, never instead of it.
+- Discoverable credentials with user verification required, so a passkey
+  sign-in is two factors on its own and skips TOTP. Where an administrator
+  requires 2FA for everyone, a session started with a passkey counts as
+  enrolled. An administrator still needs an authenticator app for admin actions.
+- The credential record is kept server-side; challenges are server-held,
+  single-use and expire after five minutes.
+- A passkey is bound to the domain in `APP_URL`. Moving the instance to another
+  domain makes every passkey stop working; passwords are unaffected.
+- Removing a passkey ends every session it started.
+- Adding one asks for the password, and wrong ones count against the same limit
+  as every other password check. A passkey sign-in counts against the same
+  per-client limit as a password sign-in.
 
 ## Two-factor authentication (TOTP)
 

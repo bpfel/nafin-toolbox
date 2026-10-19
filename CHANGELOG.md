@@ -8,6 +8,28 @@ Versions follow [semantic versioning](https://semver.org/) — pre-1.0, so a min
 release may change things without a deprecation period. Each release is a tag on
 `main`; see [RELEASING.md](RELEASING.md) for how one is cut.
 
+## Unreleased
+
+### New
+
+- **Passkeys.** Sign in with a fingerprint, face or device PIN instead of typing
+  the password, and — where the device supports it — open the budget in the same
+  prompt. Off until an administrator allows it under Users → Sign-in; then each
+  person adds their own in Profile → Passkeys, and nobody has to. The password and
+  the recovery key keep working as before. A passkey sign-in counts as two
+  factors, so it skips the authenticator code, and it counts as set up where
+  2FA is required for everyone. Administrators still need an authenticator app.
+  Renewing every key under Profile → Encryption keys stops passkeys opening the
+  budget; they still sign in, and opening the budget comes back by adding them
+  again.
+
+### Upgrading
+
+- Migration 017 adds the passkey tables and runs on start. Nothing changes for
+  anyone until an administrator allows passkeys.
+- A passkey is bound to the domain in `APP_URL`. If your instance may still move
+  to another domain, leave passkeys off until it has.
+
 ## [0.6.0] — 2026-10-31
 
 The security release. The server no longer receives anything that opens a

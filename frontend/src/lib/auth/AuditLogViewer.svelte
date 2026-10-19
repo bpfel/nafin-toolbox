@@ -20,6 +20,7 @@
     '2fa_verified', '2fa_failed', 'recovery_code_used',
     'user_invited', 'email_verified', 'user_deleted',
     'password_reset', '2fa_removed', 'lockout_cleared',
+    'passkey_added', 'passkey_removed', 'setting_changed',
   ]
 
   const eventColors: Record<string, string> = {
@@ -39,6 +40,9 @@
     password_reset: '#856404',
     '2fa_removed': '#856404',
     lockout_cleared: '#856404',
+    passkey_added: '#155724',
+    passkey_removed: '#856404',
+    setting_changed: '#0c5460',
   }
 
   const eventBgColors: Record<string, string> = {
@@ -58,6 +62,9 @@
     password_reset: '#fff3cd',
     '2fa_removed': '#fff3cd',
     lockout_cleared: '#fff3cd',
+    passkey_added: '#d4edda',
+    passkey_removed: '#fff3cd',
+    setting_changed: '#d1ecf1',
   }
 
   let currentPage = $derived(Math.floor(offset / PAGE_SIZE) + 1)

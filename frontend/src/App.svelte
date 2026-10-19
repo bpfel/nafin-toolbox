@@ -1,6 +1,8 @@
 <script lang="ts">
   import { setOnUnauthorized } from './lib/api/client'
-  import { checkAuth, getAuthState, logout, getSettings, confirmKeyChange, completeVaultSetup, recoverAccount, unlockVault } from './lib/auth/authStore.svelte'
+  import { checkAuth, getAuthState, logout, getSettings, confirmKeyChange, completeVaultSetup, recoverAccount, unlockVault, listPasskeys, unlockWithPasskey } from './lib/auth/authStore.svelte'
+  import PasskeyChoice from './lib/auth/PasskeyChoice.svelte'
+  import { passkeysSupported } from './lib/auth/passkey'
   import { getVaultState, sessionEndedElsewhere } from './lib/crypto/vaultStore.svelte'
   import LoginPage from './lib/auth/LoginPage.svelte'
   import ChangePasswordForm from './lib/auth/ChangePasswordForm.svelte'
@@ -45,6 +47,11 @@
   let unlocking = $state(false)
   let unlockError = $state<string | null>(null)
 
+  // Unlocking with a passkey instead, offered when one of this account's
+  // passkeys can open the vault.
+  let passkeyUnlocks = $state(false)
+  let passkeyUnlocking = $state(false)
+
   // Recovery state
   let recoveryKey = $state('')
   let recovering = $state(false)
@@ -86,10 +93,15 @@
     require2FA = settings.require_2fa
     // An administrator is held to 2FA whatever the setting says: the server
     // refuses every admin action until it is on. Not where 2FA cannot be
-    // turned on at all — that screen could only fail.
+    // turned on at all — that screen could only fail. A passkey session
+    // already has two factors — the device and the fingerprint or PIN — so a
+    // member is not stopped to set up an authenticator app; an administrator
+    // still is, because the server asks admins for an app whatever they
+    // signed in with (AdminReady).
     const user = authState.currentUser
     const required = require2FA || user?.role === 'admin'
-    if (required && settings.twofa_available !== false && user && !user.totp_enabled) {
+    const enrolled = user?.totp_enabled || (user?.passkey_session && user.role !== 'admin')
+    if (required && settings.twofa_available !== false && user && !enrolled) {
       show2FAEnforcement = true
     }
   }
@@ -145,6 +157,14 @@
     }
   }
 
+  async function handlePasskeyUnlock() {
+    passkeyUnlocking = true
+    unlockError = null
+    const result = await unlockWithPasskey()
+    passkeyUnlocking = false
+    if (result && result !== 'cancelled') unlockError = result
+  }
+
   async function handleRecovery() {
     if (!recoveryKey.trim()) return
     recovering = true
@@ -194,6 +214,14 @@
    * statement of it now, and this reads it.
    */
   let chromeless = $derived(gate !== null)
+
+  $effect(() => {
+    if (gate !== 'vaultLocked' || !passkeysSupported()) return
+    // An empty list when passkeys are off: the server answers 404.
+    listPasskeys().then(list => {
+      passkeyUnlocks = list.some(p => p.unlocks)
+    })
+  })
 </script>
 
 {#if chromeless}
@@ -354,6 +382,10 @@
             {unlocking ? t('vault.unlockBusy') : t('vault.unlockAction')}
           </button>
         </form>
+
+        {#if passkeyUnlocks}
+          <PasskeyChoice label={t('passkey.unlock')} busy={passkeyUnlocking} onclick={handlePasskeyUnlock} />
+        {/if}
 
         <button class="link-btn" onclick={() => handleLogout()}>{t('menu.logout')}</button>
       </div>
