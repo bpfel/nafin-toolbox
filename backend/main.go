@@ -92,6 +92,9 @@ func main() {
 			if err := householdStore.DeleteExpiredInvites(ctx); err != nil {
 				log.Printf("household invite cleanup error: %v", err)
 			}
+			if err := authStore.DeleteExpiredPasskeyChallenges(ctx); err != nil {
+				log.Printf("passkey challenge cleanup error: %v", err)
+			}
 			log.Println("expired tokens cleaned up")
 		}
 	}()

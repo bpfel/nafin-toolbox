@@ -9,7 +9,10 @@ import (
 
 type contextKey string
 
-const userContextKey contextKey = "user"
+const (
+	userContextKey    contextKey = "user"
+	sessionContextKey contextKey = "session"
+)
 
 func RequireAuth(store *Store) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -33,6 +36,7 @@ func RequireAuth(store *Store) func(http.Handler) http.Handler {
 			}
 
 			ctx := context.WithValue(r.Context(), userContextKey, user)
+			ctx = context.WithValue(ctx, sessionContextKey, sess)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -46,12 +50,13 @@ func RequireAuth(store *Store) func(http.Handler) http.Handler {
 // the password alone and used every route.
 //
 // Administrators are held by AdminReady instead, which asks for a factor
-// whatever the setting. Nothing is held where 2FA cannot be enabled at all.
+// whatever the setting. Nothing is held where 2FA cannot be enabled at all,
+// nor a session started with a passkey (see passkeySession).
 func RequireEnrolment(deps *HandlerDeps) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			user := UserFromContext(r.Context())
-			if user == nil || user.IsAdmin() || user.TOTPEnabled || deps.EncryptionKey == nil || allowedBeforeEnrolment(r, user) {
+			if user == nil || user.IsAdmin() || user.TOTPEnabled || passkeySession(r) || deps.EncryptionKey == nil || allowedBeforeEnrolment(r, user) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -67,6 +72,14 @@ func RequireEnrolment(deps *HandlerDeps) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// passkeySession reports whether the request's session was started with a
+// passkey. That sign-in needed the device and the fingerprint or PIN, two
+// factors already, so the setting has nothing more to ask of it.
+func passkeySession(r *http.Request) bool {
+	sess := SessionFromContext(r.Context())
+	return sess != nil && sess.PasskeyID != nil
 }
 
 // allowedBeforeEnrolment is what a user waiting to enrol may still do: what
@@ -89,6 +102,12 @@ func allowedBeforeEnrolment(r *http.Request, user *User) bool {
 func UserFromContext(ctx context.Context) *User {
 	u, _ := ctx.Value(userContextKey).(*User)
 	return u
+}
+
+// SessionFromContext is the session the request was made with.
+func SessionFromContext(ctx context.Context) *Session {
+	s, _ := ctx.Value(sessionContextKey).(*Session)
+	return s
 }
 
 // ContextWithUser returns a context with the given user set. Useful for tests.

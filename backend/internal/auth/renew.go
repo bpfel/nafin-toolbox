@@ -180,6 +180,15 @@ func (s *Store) renewKeys(ctx context.Context, userID int, keepSession string, r
 		return nil, err
 	}
 
+	// A passkey's wrap holds the old MEK, and the browser cannot make a new
+	// one without that passkey's PRF secret. Dropped, so no passkey opens the
+	// retired key; each one is wrapped again the next time it answers while
+	// the vault is open, and signs in meanwhile as before.
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE passkeys SET encrypted_mek_prf = NULL WHERE user_id = $1`, userID); err != nil {
+		return nil, err
+	}
+
 	if _, err := tx.ExecContext(ctx,
 		`DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2`, userID, hashToken(keepSession)); err != nil {
 		return nil, err

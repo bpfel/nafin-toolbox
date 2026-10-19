@@ -31,7 +31,10 @@ const (
 	// An account moved to separate keys for signing in and for the vault.
 	AuditCredentialsUpgraded AuditEvent = "credentials_upgraded"
 	// An account renewed its vault key, recovery key and password together.
-	AuditKeysRenewed AuditEvent = "keys_renewed"
+	AuditKeysRenewed    AuditEvent = "keys_renewed"
+	AuditPasskeyAdded   AuditEvent = "passkey_added"
+	AuditPasskeyRemoved AuditEvent = "passkey_removed"
+	AuditSettingChanged AuditEvent = "setting_changed"
 )
 
 // LogAudit records a security event in the audit_log table.

@@ -90,6 +90,14 @@ var codes = map[string]string{
 	Auth + "|administrators must keep 2FA":                      "AUTH-044",
 	Auth + "|kind and key, or all, required":                    "AUTH-045",
 
+	// --- Passkeys ---
+	Auth + "|passkeys are not enabled":             "AUTH-068",
+	Auth + "|invalid or expired passkey challenge": "AUTH-069",
+	Auth + "|passkey not recognised":               "AUTH-070",
+	Auth + "|passkey not found":                    "AUTH-071",
+	Auth + "|too many passkeys":                    "AUTH-072",
+	Auth + "|vault key required":                   "AUTH-073",
+
 	// --- Validation of what was typed ---
 	// AUTH-050 is retired. It stood for every rule at once, so a user reading
 	// it out could not say which one their input broke; each rule has its own
