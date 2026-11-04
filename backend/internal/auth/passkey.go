@@ -34,6 +34,11 @@ const (
 	settingAllowPasskeys = "allow_passkeys"
 	maxPasskeysPerUser   = 10
 	maxPasskeyNameLength = 60
+	// What a browser sends for a passkey is a kilobyte or two, a few with an
+	// attestation certificate chain. The request itself may be a megabyte, so
+	// the stored record has its own bound.
+	maxCredentialBytes = 16 << 10
+	maxWrapLength      = 256
 )
 
 // passkeyPRFSalt is the PRF input for every passkey on every instance.
@@ -116,12 +121,19 @@ func writeJSON(w http.ResponseWriter, v any) {
 
 type passkeyRegisterBeginRequest struct {
 	Secret
+	// A current authenticator code, required when the account has 2FA. A
+	// passkey signs in without one, so adding a passkey must not be easier
+	// than what it replaces: the password and the code.
+	Code string `json:"code,omitempty"`
 }
 
 // HandlePasskeyRegisterBegin starts adding a passkey to the signed-in account.
 // It asks for the password, as turning off 2FA does: a session left open on a
 // shared computer must not be enough to plant a passkey that outlives it.
 // Wrong ones count against the same limit as every other password check.
+// Where 2FA is set up it asks for a code too, against the per-account code
+// limit: turning 2FA off is refused to a session and the password alone, and
+// a passkey would otherwise be the way round that.
 func HandlePasskeyRegisterBegin(deps *HandlerDeps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user := UserFromContext(r.Context())
@@ -136,6 +148,9 @@ func HandlePasskeyRegisterBegin(deps *HandlerDeps) http.HandlerFunc {
 			return
 		}
 		if !confirmPassword(w, deps, user, req.Secret, "incorrect password") {
+			return
+		}
+		if user.TOTPEnabled && !confirmCode(w, r, deps, user, req.Code) {
 			return
 		}
 
@@ -222,6 +237,14 @@ func HandlePasskeyRegisterFinish(deps *HandlerDeps) http.HandlerFunc {
 		}
 
 		passkey, err := deps.Store.AddPasskey(r.Context(), user.ID, passkeyName(req.Name), cred)
+		if errors.Is(err, errTooManyPasskeys) {
+			apierror.Write(w, apierror.Auth, http.StatusConflict, "too many passkeys")
+			return
+		}
+		if errors.Is(err, errPasskeyTooLarge) {
+			apierror.Write(w, apierror.Auth, http.StatusBadRequest, "passkey not recognised")
+			return
+		}
 		if err != nil {
 			log.Printf("passkey register finish: %v", err)
 			apierror.Write(w, apierror.Auth, http.StatusInternalServerError, "internal error")
@@ -232,6 +255,34 @@ func HandlePasskeyRegisterFinish(deps *HandlerDeps) http.HandlerFunc {
 		w.WriteHeader(http.StatusCreated)
 		writeJSON(w, passkey)
 	}
+}
+
+// confirmCode checks a current authenticator code for an action that needs
+// both factors. Wrong codes count against the account's code limit, the same
+// one the sign-in's second step uses; a right one is given back.
+func confirmCode(w http.ResponseWriter, r *http.Request, deps *HandlerDeps, user *User, code string) bool {
+	if code == "" {
+		apierror.Write(w, apierror.Auth, http.StatusBadRequest, "code required")
+		return false
+	}
+	attempt, ok := deps.Verify2FAUserLimiter.Reserve(strconv.Itoa(user.ID))
+	if !ok {
+		w.Header().Set("Retry-After", "900")
+		apierror.Write(w, apierror.Auth, http.StatusTooManyRequests, "too many attempts")
+		return false
+	}
+	valid, err := validateTOTPCode(r.Context(), deps, user.ID, code)
+	if err != nil {
+		apierror.Write(w, apierror.Auth, http.StatusInternalServerError, "internal error")
+		return false
+	}
+	if !valid {
+		deps.Store.LogAudit(r.Context(), &user.ID, Audit2FAFailed, r, map[string]any{"action": "passkey_add"})
+		apierror.Write(w, apierror.Auth, http.StatusUnauthorized, "invalid code")
+		return false
+	}
+	attempt.Release()
+	return true
 }
 
 // passkeyName tidies a name the person typed. Blank becomes "Passkey"; the
@@ -555,6 +606,12 @@ func HandlePasskeyVaultKey(deps *HandlerDeps) http.HandlerFunc {
 		}
 		if req.EncryptedMEKPRF == "" {
 			apierror.Write(w, apierror.Auth, http.StatusBadRequest, "vault key required")
+			return
+		}
+		// A wrapped MEK is a nonce, the key and a tag in base64: about 80
+		// characters. Anything far longer is not one.
+		if len(req.EncryptedMEKPRF) > maxWrapLength {
+			apierror.Write(w, apierror.Auth, http.StatusBadRequest, "invalid request body")
 			return
 		}
 		ok, err := deps.Store.SetPasskeyVaultKey(r.Context(), user.ID, id, req.EncryptedMEKPRF)

@@ -161,10 +161,11 @@ This clears every limit for everybody, attackers included.
 ## 4. If an account was broken into
 
 Signs: a `login_success` from an address the person doesn't recognise, a
-`password_changed` or `2fa_disabled` they didn't do.
+`password_changed`, `2fa_disabled` or `passkey_added` they didn't do.
 
 - **A user's account.** Reset their password under **Users**. That signs out every
-  device, and the temporary password stops working after three days. Their
+  device and removes every passkey on the account, so one the attacker added
+  cannot sign them back in. The temporary password stops working after three days. Their
   financial data is end-to-end encrypted: the attacker saw it only if they signed
   in and opened the budget, and resetting doesn't change that. Ask the user to set
   up two-factor sign-in.
@@ -172,11 +173,12 @@ Signs: a `login_success` from an address the person doesn't recognise, a
   cannot turn it off, so a password alone isn't enough to get in. If you suspect
   one anyway, reset its password in the database (see
   [An administrator's password](administration.md#an-administrators-password)),
-  then delete its sessions:
+  then delete its passkeys and sessions:
 
   ```sh
-  dc exec db psql -U finance -d finance -c \
-    "DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = 'admin@example.ch');"
+  dc exec db psql -U finance -d finance -c "
+    DELETE FROM passkeys WHERE user_id = (SELECT id FROM users WHERE email = 'admin@example.ch');
+    DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = 'admin@example.ch');"
   ```
 
   Then check the audit log for what it did: `user_invited`, `password_reset`,

@@ -21,7 +21,9 @@ release may change things without a deprecation period. Each release is a tag on
   2FA is required for everyone. Administrators still need an authenticator app.
   Renewing every key under Profile → Encryption keys stops passkeys opening the
   budget; they still sign in, and opening the budget comes back by adding them
-  again.
+  again. Adding a passkey asks for the password and, where 2FA is set up, a code
+  from the authenticator app. An administrator's password reset, or removing a
+  user's second factor, also removes that user's passkeys.
 
 ### Upgrading
 

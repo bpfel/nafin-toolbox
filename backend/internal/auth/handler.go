@@ -1059,9 +1059,9 @@ func HandleAdminDeleteUser(deps *HandlerDeps) http.HandlerFunc {
 
 // HandleAdminRemove2FA takes a user's second factor away, for the user who has
 // lost theirs — or who did not enrol it. Before this the way back was SQL on
-// the server. Their sessions and trusted devices go with it, since whoever
-// enrolled a factor they did not may still hold one; if the instance requires
-// 2FA, they are asked to set it up again at their next sign-in.
+// the server. Their passkeys, sessions and trusted devices go with it, since
+// whoever enrolled a factor they did not may still hold one; if the instance
+// requires 2FA, they are asked to set it up again at their next sign-in.
 //
 // Not for administrators, whose factor is what AdminReady stands on: removing
 // one admin's would let another sign in as them after a password reset.

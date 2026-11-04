@@ -258,6 +258,7 @@ export const it: Messages = {
   'passkey.add': 'Aggiungi una passkey',
   'passkey.name': 'Nome',
   'passkey.passwordPrompt': 'La tua password, per conferma',
+  'passkey.codePrompt': 'Codice della tua app di autenticazione',
   'passkey.addedOn': 'Aggiunta il {date}',
   'passkey.lastUsed': 'usata il {date}',
   'passkey.notUsed': 'non ancora usata',

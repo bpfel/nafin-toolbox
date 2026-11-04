@@ -137,6 +137,16 @@ describe('adding a passkey', () => {
     expect(body.auth_key).toMatch(/^[A-Za-z0-9+/]{43}=$/)
   })
 
+  test('where 2FA is on, the code goes with the password', async () => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => url.endsWith('/auth/prelogin')
+      ? respond({ auth_version: 2, iterations: 1000 })
+      : respond({ error: 'invalid code', code: 'AUTH-030' }, 401))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await addPasskey('pw', 'iPhone', '123456')).toContain('AUTH-030')
+    const begin = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/register/begin'))
+    expect(JSON.parse(begin![1]!.body as string).code).toBe('123456')
+  })
+
   test('a secret at creation is used to store a vault key straight away', async () => {
     const fetchMock = server({
       '/auth/prelogin': { auth_version: 2, iterations: 1000 },

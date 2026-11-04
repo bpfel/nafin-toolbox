@@ -16,11 +16,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/fxamacker/cbor/v2"
 	"github.com/go-chi/chi/v5"
+	"github.com/pquerna/otp/totp"
 )
 
 // softKey is a passkey held in memory: enough of an authenticator to make and
@@ -156,6 +158,7 @@ type passkeyApp struct {
 	t     *testing.T
 	srv   *httptest.Server
 	store *Store
+	deps  *HandlerDeps
 }
 
 func newPasskeyApp(t *testing.T) *passkeyApp {
@@ -194,7 +197,7 @@ func newPasskeyApp(t *testing.T) *passkeyApp {
 	})
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
-	return &passkeyApp{t: t, srv: srv, store: store}
+	return &passkeyApp{t: t, srv: srv, store: store, deps: deps}
 }
 
 // signedIn makes an account and a password session for it.
@@ -490,4 +493,148 @@ func TestRequireEnrolment_APasskeySessionIsNotHeld(t *testing.T) {
 	if got := call(withPassword.Token); got != http.StatusForbidden {
 		t.Errorf("password session: GET /api/vault = %d, want 403", got)
 	}
+}
+
+// withTOTP turns on an authenticator for u and returns a function giving the
+// current code. The app's key is set so the code can be checked.
+func (a *passkeyApp) withTOTP(u *User) func() string {
+	a.t.Helper()
+	a.deps.EncryptionKey = make([]byte, 32)
+	key, err := totp.Generate(totp.GenerateOpts{Issuer: "nafin", AccountName: u.Email})
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	enc, err := Encrypt([]byte(key.Secret()), a.deps.EncryptionKey)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := a.store.SaveTOTPSecret(ctx, u.ID, enc); err != nil {
+		a.t.Fatal(err)
+	}
+	if err := a.store.SetTOTPEnabled(ctx, u.ID, true); err != nil {
+		a.t.Fatal(err)
+	}
+	return func() string {
+		code, _ := totp.GenerateCode(key.Secret(), time.Now())
+		return code
+	}
+}
+
+func TestAddingAPasskeyAsksForTheCodeWhere2FAIsOn(t *testing.T) {
+	// A passkey signs in without a code. Where 2FA is on, a session and the
+	// password alone must not be enough to add one: that is what turning 2FA
+	// off is refused for.
+	a := newPasskeyApp(t)
+	_, admin := a.signedIn("admin@example.com", RoleAdmin)
+	anna, cookie := a.signedIn("anna@example.com", RoleUser)
+	a.want(200, "POST", "/auth/settings/allow-passkeys", admin, map[string]bool{"allow": true})
+	code := a.withTOTP(anna)
+
+	a.want(400, "POST", "/auth/passkeys/register/begin", cookie, map[string]string{"auth_key": "password1"})
+	a.want(401, "POST", "/auth/passkeys/register/begin", cookie, map[string]string{"auth_key": "password1", "code": "000000"})
+	token, challenge, handle := options(t, a.want(200, "POST", "/auth/passkeys/register/begin", cookie,
+		map[string]string{"auth_key": "password1", "code": code()}))
+	a.want(201, "POST", "/auth/passkeys/register/finish", cookie, map[string]any{
+		"token": token, "name": "Phone", "credential": newSoftKey(t).create(challenge, handle),
+	})
+}
+
+func TestAResetOrRemoving2FATakesThePasskeysWithIt(t *testing.T) {
+	// Whoever knew the password may have added a passkey of their own. A
+	// reset, or an admin removing the second factor, must not leave it.
+	for _, c := range []struct {
+		name string
+		do   func(s *Store, uid int) error
+	}{
+		{"admin reset", func(s *Store, uid int) error {
+			return s.SetTemporaryPassword(context.Background(), uid, mustHash("temp"), time.Now().Add(time.Hour))
+		}},
+		{"admin removes 2FA", func(s *Store, uid int) error { return s.RemoveSecondFactor(context.Background(), uid) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := newPasskeyApp(t)
+			_, admin := a.signedIn("admin@example.com", RoleAdmin)
+			anna, cookie := a.signedIn("anna@example.com", RoleUser)
+			a.want(200, "POST", "/auth/settings/allow-passkeys", admin, map[string]bool{"allow": true})
+			key := newSoftKey(t)
+			a.enrol(cookie, key)
+			passkeySession, _ := a.signIn(key)
+
+			if err := c.do(a.store, anna.ID); err != nil {
+				t.Fatal(err)
+			}
+			var left int
+			testDB.QueryRow(`SELECT count(*) FROM passkeys WHERE user_id = $1`, anna.ID).Scan(&left)
+			if left != 0 {
+				t.Errorf("%d passkeys left after %s", left, c.name)
+			}
+			a.want(401, "GET", "/auth/me", passkeySession, nil)
+			token, challenge, _ := options(t, a.want(200, "POST", "/auth/passkeys/login/begin", "", nil))
+			if _, out, res := a.do("POST", "/auth/passkeys/login/finish", "", map[string]any{"token": token, "credential": key.get(challenge, false)}); res.StatusCode != 401 {
+				t.Errorf("passkey sign-in after %s = %d %s, want 401", c.name, res.StatusCode, out)
+			}
+		})
+	}
+}
+
+func TestThePasskeyLimitHoldsWhenCeremoniesOverlap(t *testing.T) {
+	// Begun while under the limit, finished after it was reached.
+	a := newPasskeyApp(t)
+	_, admin := a.signedIn("admin@example.com", RoleAdmin)
+	anna, cookie := a.signedIn("anna@example.com", RoleUser)
+	a.want(200, "POST", "/auth/settings/allow-passkeys", admin, map[string]bool{"allow": true})
+
+	type ceremony struct {
+		token, challenge string
+		handle           []byte
+	}
+	var begun []ceremony
+	for i := 0; i < maxPasskeysPerUser+2; i++ {
+		token, challenge, handle := options(t, a.want(200, "POST", "/auth/passkeys/register/begin", cookie, map[string]string{"auth_key": "password1"}))
+		begun = append(begun, ceremony{token, challenge, handle})
+	}
+	refused := 0
+	for _, c := range begun {
+		_, _, res := a.do("POST", "/auth/passkeys/register/finish", cookie, map[string]any{
+			"token": c.token, "name": "Key", "credential": newSoftKey(t).create(c.challenge, c.handle),
+		})
+		if res.StatusCode == 409 {
+			refused++
+		}
+	}
+	var n int
+	testDB.QueryRow(`SELECT count(*) FROM passkeys WHERE user_id = $1`, anna.ID).Scan(&n)
+	if n != maxPasskeysPerUser || refused != 2 {
+		t.Errorf("stored %d passkeys (%d refused), want %d and 2", n, refused, maxPasskeysPerUser)
+	}
+}
+
+func TestAPaddedPasskeyIsNotStored(t *testing.T) {
+	// The request may be a megabyte; what is kept of a passkey may not.
+	a := newPasskeyApp(t)
+	_, admin := a.signedIn("admin@example.com", RoleAdmin)
+	anna, cookie := a.signedIn("anna@example.com", RoleUser)
+	a.want(200, "POST", "/auth/settings/allow-passkeys", admin, map[string]bool{"allow": true})
+
+	key := newSoftKey(t)
+	token, challenge, handle := options(t, a.want(200, "POST", "/auth/passkeys/register/begin", cookie, map[string]string{"auth_key": "password1"}))
+	var cred map[string]any
+	json.Unmarshal(key.create(challenge, handle), &cred)
+	var cd map[string]any
+	json.Unmarshal(key.clientData("webauthn.create", challenge), &cd)
+	cd["padding"] = strings.Repeat("A", 200_000)
+	padded, _ := json.Marshal(cd)
+	cred["response"].(map[string]any)["clientDataJSON"] = b64.EncodeToString(padded)
+
+	a.want(400, "POST", "/auth/passkeys/register/finish", cookie, map[string]any{"token": token, "name": "Big", "credential": cred})
+	var n int
+	testDB.QueryRow(`SELECT count(*) FROM passkeys WHERE user_id = $1`, anna.ID).Scan(&n)
+	if n != 0 {
+		t.Errorf("a padded passkey was stored")
+	}
+
+	id := a.enrol(cookie, newSoftKey(t))
+	a.want(400, "PUT", "/auth/passkeys/"+strconv.Itoa(id)+"/vault-key", cookie, map[string]string{"encrypted_mek_prf": strings.Repeat("A", 10_000)})
+	a.want(200, "PUT", "/auth/passkeys/"+strconv.Itoa(id)+"/vault-key", cookie, map[string]string{"encrypted_mek_prf": strings.Repeat("A", 80)})
 }

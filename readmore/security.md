@@ -107,14 +107,19 @@ member holds the same key. The design is in `plans/shared-vault-plan.md`.
 - Discoverable credentials with user verification required, so a passkey
   sign-in is two factors on its own and skips TOTP. Where an administrator
   requires 2FA for everyone, a session started with a passkey counts as
-  enrolled. An administrator still needs an authenticator app for admin actions.
+  enrolled, and an administrator signed in with a passkey may act as one.
 - The credential record is kept server-side; challenges are server-held,
   single-use and expire after five minutes.
 - A passkey is bound to the domain in `APP_URL`. Moving the instance to another
   domain makes every passkey stop working; passwords are unaffected.
 - Removing a passkey ends every session it started.
-- Adding one asks for the password, and wrong ones count against the same limit
-  as every other password check. A passkey sign-in counts against the same
+- Adding one asks for the password and, where 2FA is set up, a code from the
+  authenticator app: a passkey signs in without a code, so adding one is not
+  made easier than what it replaces. Wrong passwords and codes count against the
+  same limits as everywhere else. An account holds at most 10 passkeys, and a
+  passkey record the server keeps is bounded in size.
+- An admin password reset, and an administrator removing a user's second factor,
+  remove the account's passkeys too. A passkey sign-in counts against the same
   per-client limit as a password sign-in.
 
 ## Two-factor authentication (TOTP)
@@ -168,7 +173,7 @@ Security events are logged with user, IP address, user agent and time:
 `login_success`, `login_failed`, `logout`, `password_changed`, `2fa_enabled`,
 `2fa_disabled`, `2fa_verified`, `2fa_failed`, `recovery_code_used`,
 `user_invited`, `email_verified`, `user_deleted`, `password_reset`,
-`lockout_cleared`. When a user is
+`lockout_cleared`, `passkey_added`, `passkey_removed`, `setting_changed`. When a user is
 deleted their entries are kept with the user removed.
 
 ## Data protection (nDSG / GDPR)

@@ -22,6 +22,10 @@
   let adding = $state(false)
   let name = $state('')
   let password = $state('')
+  // Where 2FA is on, adding a passkey asks for a code too: a passkey signs in
+  // without one.
+  let code = $state('')
+  let needsCode = $derived(!!authState.currentUser?.totp_enabled)
   let busy = $state(false)
   let error = $state<string | null>(null)
   let note = $state<string | null>(null)
@@ -52,6 +56,7 @@
     adding = true
     name = deviceName()
     password = ''
+    code = ''
     error = null
     note = null
   }
@@ -59,14 +64,15 @@
   function stopAdding() {
     adding = false
     password = ''
+    code = ''
     error = null
   }
 
   async function handleAdd() {
-    if (!password) return
+    if (!password || (needsCode && !code)) return
     busy = true
     error = null
-    const result = await addPasskey(password, name)
+    const result = await addPasskey(password, name, needsCode ? code.trim() : undefined)
     busy = false
     if (result === 'cancelled') return
     if (typeof result === 'string') {
@@ -139,11 +145,17 @@
           {t('passkey.passwordPrompt')}
           <input type="password" bind:value={password} placeholder={t('security.currentPasswordPlaceholder')} disabled={busy} autocomplete="current-password" />
         </label>
+        {#if needsCode}
+          <label>
+            {t('passkey.codePrompt')}
+            <input type="text" bind:value={code} inputmode="numeric" autocomplete="one-time-code" maxlength="6" disabled={busy} />
+          </label>
+        {/if}
         {#if error}
           <p class="error">{error}</p>
         {/if}
         <div class="btn-row">
-          <button class="btn save" type="submit" disabled={busy || !password}>
+          <button class="btn save" type="submit" disabled={busy || !password || (needsCode && !code)}>
             {busy ? t('passkey.waiting') : t('passkey.add')}
           </button>
           <button class="btn cancel" type="button" onclick={stopAdding}>{t('action.cancel')}</button>

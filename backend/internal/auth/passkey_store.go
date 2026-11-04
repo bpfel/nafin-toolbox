@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -61,7 +62,7 @@ func (u *passkeyUser) passkeyFor(credentialID []byte) *storedPasskey {
 }
 
 // WebAuthnHandle returns the account's user handle, making one on first use.
-// See migration 014 for why it is random.
+// See migration 017 for why it is random.
 func (s *Store) WebAuthnHandle(ctx context.Context, userID int) ([]byte, error) {
 	var handle []byte
 	err := s.db.QueryRowContext(ctx, `SELECT webauthn_id FROM users WHERE id = $1`, userID).Scan(&handle)
@@ -159,18 +160,47 @@ func (s *Store) passkeyUser(ctx context.Context, user *User) (*passkeyUser, erro
 }
 
 // AddPasskey stores a newly created passkey.
+var (
+	errTooManyPasskeys = errors.New("too many passkeys")
+	errPasskeyTooLarge = errors.New("passkey record too large")
+)
+
+// AddPasskey stores a verified passkey. The count is checked here, under a
+// lock on the account, and not only when the ceremony began: several
+// ceremonies begun below the limit would otherwise all finish past it.
 func (s *Store) AddPasskey(ctx context.Context, userID int, name string, cred *webauthn.Credential) (*Passkey, error) {
 	raw, err := json.Marshal(cred)
 	if err != nil {
 		return nil, fmt.Errorf("encoding credential: %w", err)
 	}
-	p, err := scanPasskey(s.db.QueryRowContext(ctx,
+	if len(raw) > maxCredentialBytes {
+		return nil, errPasskeyTooLarge
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, userID).Scan(&n); err != nil {
+		return nil, fmt.Errorf("locking account: %w", err)
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM passkeys WHERE user_id = $1`, userID).Scan(&n); err != nil {
+		return nil, fmt.Errorf("counting passkeys: %w", err)
+	}
+	if n >= maxPasskeysPerUser {
+		return nil, errTooManyPasskeys
+	}
+	p, err := scanPasskey(tx.QueryRowContext(ctx,
 		`INSERT INTO passkeys (user_id, credential_id, credential, name) VALUES ($1, $2, $3, $4)
 		 RETURNING `+passkeyColumns,
 		userID, cred.ID, raw, name,
 	))
 	if err != nil {
 		return nil, fmt.Errorf("adding passkey: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
 	}
 	return &p.Passkey, nil
 }
@@ -200,7 +230,7 @@ func (s *Store) SetPasskeyVaultKey(ctx context.Context, userID, passkeyID int, w
 }
 
 // DeletePasskey removes one of the account's passkeys, and with it — by the
-// cascade in migration 014 — the sessions it started. False if there was none.
+// cascade in migration 017 — the sessions it started. False if there was none.
 func (s *Store) DeletePasskey(ctx context.Context, userID, passkeyID int) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM passkeys WHERE id = $1 AND user_id = $2`, passkeyID, userID)
 	if err != nil {

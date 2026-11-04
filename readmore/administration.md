@@ -57,8 +57,8 @@ disk everybody shares.
 ### A user who lost their authenticator
 
 If they still have a recovery code, they sign in with that. Otherwise **Remove 2FA**
-next to their name turns their second factor off, signs them out everywhere and
-forgets their trusted devices. They sign in with their password again, and if the
+next to their name turns their second factor off, removes their passkeys, signs
+them out everywhere and forgets their trusted devices. They sign in with their password again, and if the
 instance requires two-factor, they are asked to set it up anew. It is recorded in the
 audit log as `2fa_removed`.
 
@@ -95,8 +95,11 @@ Escape each `$` in the hash as `\$` on the command line.
 2. Pass the temporary password on securely. The user must change it at the next
    sign-in.
 3. The vault no longer opens with the new password; the user enters their recovery
-   key and everything is there. A passkey that opens their budget works too, and
-   spares them the recovery key.
+   key and everything is there.
+
+A reset also removes every passkey the user added, and ends the sessions started
+with them: a reset answers "someone else may know this password", and whoever knew
+it may have added a passkey of their own. The user adds theirs again once signed in.
 
 ### A user who has lost password and recovery key
 

@@ -306,7 +306,7 @@
       <code class="temp-password">{tempPassword.password}</code>
       <p class="temp-password-hint">Share this with the user securely. They will be asked to set a new password on next login. It stops working on {formatDateTime(tempPassword.expiresAt)}; after that, reset it again.</p>
       {#if allowPasskeys}
-        <p class="temp-password-hint">A passkey of theirs that opens their budget keeps doing so, and spares them the recovery key.</p>
+        <p class="temp-password-hint">Their passkeys were removed with the reset. They can add them again once signed in.</p>
       {/if}
       <button class="btn-small" onclick={() => tempPassword = null}>Dismiss</button>
     </div>

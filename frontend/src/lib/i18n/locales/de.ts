@@ -247,6 +247,7 @@ export const de: Messages = {
   'passkey.add': 'Passkey hinzufügen',
   'passkey.name': 'Name',
   'passkey.passwordPrompt': 'Dein Passwort zur Bestätigung',
+  'passkey.codePrompt': 'Code aus deiner Authenticator-App',
   'passkey.addedOn': 'Hinzugefügt am {date}',
   'passkey.lastUsed': 'zuletzt am {date}',
   'passkey.notUsed': 'noch nicht benutzt',

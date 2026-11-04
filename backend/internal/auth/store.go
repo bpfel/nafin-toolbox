@@ -204,13 +204,28 @@ var ErrUpgradeRaced = errors.New("account was upgraded meanwhile")
 // to be set separately afterwards, and an error there was only logged. The
 // same statement retires the account's trusted devices (see device.go): a
 // reset answers "someone else may have this".
+// SetTemporaryPassword is the admin reset. It also removes the account's
+// passkeys: a reset answers "someone else may know this password", and a
+// passkey added by whoever knew it would sign them straight back in. Nothing
+// tells the owner's passkeys from theirs, so all go, and the owner adds theirs
+// again. Their sessions end with them (sessions.passkey_id cascades).
 func (s *Store) SetTemporaryPassword(ctx context.Context, userID int, passwordHash string, expiresAt time.Time) error {
-	_, err := s.db.ExecContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
 		`UPDATE users SET password_hash = $2, auth_version = 2, must_change_password = TRUE, temp_password_expires_at = $3,
 		        device_epoch = device_epoch + 1 WHERE id = $1`,
 		userID, passwordHash, expiresAt,
-	)
-	return err
+	); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM passkeys WHERE user_id = $1`, userID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) SetEmailVerified(ctx context.Context, userID int) error {
@@ -555,6 +570,9 @@ func (s *Store) RemoveSecondFactor(ctx context.Context, userID int) error {
 		`DELETE FROM totp_secrets WHERE user_id = $1`,
 		`DELETE FROM recovery_codes WHERE user_id = $1`,
 		`DELETE FROM mfa_challenges WHERE user_id = $1`,
+		// A passkey signs in without a code, so it is a second factor too,
+		// and one somebody else may have added.
+		`DELETE FROM passkeys WHERE user_id = $1`,
 		`DELETE FROM sessions WHERE user_id = $1`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, userID); err != nil {

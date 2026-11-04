@@ -258,6 +258,7 @@ export const fr: Messages = {
   'passkey.add': 'Ajouter une clé d’accès',
   'passkey.name': 'Nom',
   'passkey.passwordPrompt': 'Ton mot de passe, pour confirmer',
+  'passkey.codePrompt': 'Code de ton app d’authentification',
   'passkey.addedOn': 'Ajoutée le {date}',
   'passkey.lastUsed': 'utilisée le {date}',
   'passkey.notUsed': 'pas encore utilisée',

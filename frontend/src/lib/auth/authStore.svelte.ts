@@ -1172,7 +1172,8 @@ export async function listPasskeys(): Promise<Passkey[]> {
 }
 
 /**
- * Add a passkey to this account, after the password.
+ * Add a passkey to this account, after the password — and, where 2FA is on,
+ * a code from the authenticator app, since a passkey signs in without one.
  *
  * Then, if the account has a vault, make the passkey able to open it: wrap the
  * vault key under its PRF secret and store the wrap. Some authenticators give
@@ -1182,14 +1183,14 @@ export async function listPasskeys(): Promise<Passkey[]> {
  *
  * Returns the passkey, 'cancelled', or an error to show.
  */
-export async function addPasskey(password: string, name: string): Promise<Passkey | 'cancelled' | string> {
+export async function addPasskey(password: string, name: string, code?: string): Promise<Passkey | 'cancelled' | string> {
   let proof: { password: string } | { auth_key: string }
   try {
     proof = await proofFor(password)
   } catch (e) {
     return e instanceof Error ? e.message : 'Could not add a passkey'
   }
-  const begin = await post('/auth/passkeys/register/begin', proof)
+  const begin = await post('/auth/passkeys/register/begin', code ? { ...proof, code } : proof)
   if (!begin.ok) return failure(begin, 'Could not add a passkey')
   const { token, options } = await begin.json()
 

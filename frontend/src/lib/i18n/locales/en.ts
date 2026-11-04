@@ -272,6 +272,7 @@ export const en = {
   'passkey.add': 'Add a passkey',
   'passkey.name': 'Name',
   'passkey.passwordPrompt': 'Your password, to confirm',
+  'passkey.codePrompt': 'Code from your authenticator app',
   'passkey.addedOn': 'Added {date}',
   'passkey.lastUsed': 'last used {date}',
   'passkey.notUsed': 'not used yet',
