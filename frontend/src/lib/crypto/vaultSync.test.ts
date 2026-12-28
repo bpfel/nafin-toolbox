@@ -826,6 +826,17 @@ describe('Belege', () => {
     vi.setSystemTime(new Date(year, month - 1, day, 9, 0))
   }
 
+  // These tests tell a story that starts in October 2026. The vault the outer
+  // beforeEach made took its `openMonth` from the real clock, so build it again
+  // with the clock pinned there; otherwise every test here fails once October
+  // is over, as they did from November 2026.
+  beforeEach(async () => {
+    itIs(2026, 10, 15)
+    clearVault()
+    await store(base())
+    await signInAgain()
+  })
+
   afterEach(() => vi.useRealTimers())
 
   const record = (date: string, amount: string, entryId: string | null = null) =>
